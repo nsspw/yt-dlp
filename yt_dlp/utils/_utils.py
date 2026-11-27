@@ -1626,7 +1626,7 @@ class locked_file:
     locked = False
 
     def __init__(self, filename, mode, block=True, encoding=None):
-        if mode not in {'r', 'rb', 'a', 'ab', 'w', 'wb'}:
+        if mode not in {'r', 'rb', 'a', 'ab', 'ab+', 'w', 'wb'}:
             raise NotImplementedError(mode)
         self.mode, self.block = mode, block
 

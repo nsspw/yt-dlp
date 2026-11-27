@@ -784,7 +784,7 @@ def create_parser():
     selection.add_option(
         '--no-download-archive',
         dest='download_archive', action='store_const', const=None,
-        help='Do not use archive file (default)')
+        help='Do not use a separate archive file specified with --download-archive (default)')
     selection.add_option(
         '--max-downloads',
         dest='max_downloads', metavar='NUMBER', type=int, default=None,

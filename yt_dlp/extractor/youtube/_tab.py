@@ -2308,7 +2308,10 @@ class YoutubeTabIE(YoutubeTabBaseInfoExtractor):
                     f'https://music.youtube.com/channel/{item_id}{tab}{post}', YoutubeTabIE, item_id)
 
         original_tab_id, display_id = tab[1:], f'{item_id}{tab}'
-        if is_channel and not tab and 'no-youtube-channel-redirect' not in compat_opts:
+        if is_channel and original_tab_id == 'shorts':
+            # The unfiltered Shorts URL opens YouTube's Latest list.
+            url, post = f'{pre}{tab}', ''
+        elif is_channel and not tab and 'no-youtube-channel-redirect' not in compat_opts:
             url = f'{pre}/videos{post}'
         if smuggled_data.get('is_music_url'):
             self.report_warning(f'YouTube Music is not directly supported. Redirecting to {url}')

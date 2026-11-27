@@ -840,25 +840,20 @@ class YoutubeDL:
                 self.report_error(e)
                 raise
 
-        def preload_download_archive(fn):
-            """Preload the archive, if any is specified"""
-            archive = set()
-            if fn is None:
-                return archive
-            elif not is_path_like(fn):
-                return fn
+        self.archive = self._load_download_archive(self.params.get('download_archive'))
 
-            self.write_debug(f'Loading archive file {fn!r}')
-            try:
-                with locked_file(fn, 'r', encoding='utf-8') as archive_file:
-                    for line in archive_file:
-                        archive.add(line.strip())
-            except OSError as ioe:
-                if ioe.errno != errno.ENOENT:
-                    raise
-            return archive
+    def _load_download_archive(self, filename):
+        if filename is None:
+            return set()
+        if not is_path_like(filename):
+            return filename
 
-        self.archive = preload_download_archive(self.params.get('download_archive'))
+        self.write_debug(f'Loading archive file {filename!r}')
+        try:
+            with locked_file(filename, 'r', encoding='utf-8') as archive_file:
+                return {line.strip() for line in archive_file}
+        except FileNotFoundError:
+            return set()
 
     def _clean_js_runtimes(self, runtimes):
         if not (
@@ -3139,12 +3134,14 @@ class YoutubeDL:
                     break
 
             write_archive = {f.get('__write_download_archive', False) for f in downloaded_formats}
-            assert write_archive.issubset({True, False, 'ignore'})
-            if True in write_archive and False not in write_archive:
+            assert write_archive.issubset({True, False, 'ignore', 'force'})
+            if write_archive & {True, 'force'} and False not in write_archive:
                 self.record_download_archive(info_dict)
 
             info_dict['requested_downloads'] = downloaded_formats
             info_dict = self.run_all_pps('after_video', info_dict)
+            if True in write_archive and write_archive <= {True, 'ignore'}:
+                self._record_youtube_short(info_dict)
             if max_downloads_reached:
                 raise MaxDownloadsReached
 
@@ -3368,8 +3365,9 @@ class YoutubeDL:
             if self._num_downloads >= float(self.params.get('max_downloads') or 'inf'):
                 raise MaxDownloadsReached
 
+        force_archive = 'force' if self.params.get('force_write_download_archive') else False
         if self.params.get('simulate'):
-            info_dict['__write_download_archive'] = self.params.get('force_write_download_archive')
+            info_dict['__write_download_archive'] = force_archive
             check_max_downloads()
             return
 
@@ -3459,7 +3457,7 @@ class YoutubeDL:
             info_dict['__finaldir'] = os.path.dirname(os.path.abspath(full_filename))
             info_dict['__files_to_move'] = files_to_move
             replace_info_dict(self.run_pp(MoveFilesAfterDownloadPP(self, False), info_dict))
-            info_dict['__write_download_archive'] = self.params.get('force_write_download_archive')
+            info_dict['__write_download_archive'] = force_archive
         else:
             # Download
             info_dict.setdefault('__postprocessors', [])
@@ -3672,8 +3670,8 @@ class YoutubeDL:
                 info_dict['__write_download_archive'] = True
 
         assert info_dict is original_infodict  # Make sure the info_dict was modified in-place
-        if self.params.get('force_write_download_archive'):
-            info_dict['__write_download_archive'] = True
+        if force_archive and not info_dict.get('__write_download_archive'):
+            info_dict['__write_download_archive'] = force_archive
         check_max_downloads()
 
     def __download_wrapper(self, func):
@@ -3870,7 +3868,45 @@ class YoutubeDL:
                 return
         return make_archive_id(extractor, video_id)
 
+    _YOUTUBE_SHORTS_ARCHIVE = '~/.yt-dlp-shorts-archive.txt'
+    _YOUTUBE_SHORT_URL_RE = re.compile(
+        r'(?i:https?://(?:[\w-]+\.)?youtube\.com)/shorts/[0-9A-Za-z_-]{11}/?(?:[?#].*)?')
+
+    @functools.cached_property
+    def _youtube_shorts_archive_ids(self):
+        get_video_id = get_info_extractor('Youtube').get_temp_id
+        return {
+            video_id for url in self._load_download_archive(expand_path(self._YOUTUBE_SHORTS_ARCHIVE))
+            if (video_id := get_video_id(url))
+        }
+
+    def _record_youtube_short(self, info_dict):
+        if self.params.get('test') or info_dict.get('extractor_key') != 'Youtube':
+            return
+        video_id = info_dict['id']
+        if not re.fullmatch(r'[0-9A-Za-z_-]{11}', video_id):
+            return
+        if not (any(self._YOUTUBE_SHORT_URL_RE.fullmatch(info_dict.get(field) or '')
+                    for field in ('original_url', 'webpage_url'))
+                or re.fullmatch(r'https?://www\.youtube\.com/[^?#]+/shorts', info_dict.get('playlist_webpage_url') or '')):
+            return
+        if video_id in self._youtube_shorts_archive_ids:
+            return
+
+        url = f'https://www.youtube.com/shorts/{video_id}'
+        with locked_file(expand_path(self._YOUTUBE_SHORTS_ARCHIVE), 'ab+') as archive_file:
+            if archive_file.seek(0, os.SEEK_END):
+                archive_file.seek(-1, os.SEEK_END)
+                if archive_file.read(1) != b'\n':
+                    archive_file.write(b'\n')
+            archive_file.write(f'{url}\n'.encode('utf-8'))
+            archive_file.flush()
+        self._youtube_shorts_archive_ids.add(video_id)
+
     def in_download_archive(self, info_dict):
+        if ((info_dict.get('extractor_key') or info_dict.get('ie_key')) == 'Youtube'
+                and info_dict.get('id') in self._youtube_shorts_archive_ids):
+            return True
         if not self.archive:
             return False
 

@@ -300,6 +300,13 @@ If you fork the project on GitHub, you can run your fork's [build workflow](.git
     yt-dlp [OPTIONS] [--] URL [URL...]
 
 Tip: Use `CTRL`+`F` (or `Command`+`F`)  to search by keywords
+
+To download a YouTube channel's Shorts in the **Latest** tab order, pass its `/shorts` URL:
+
+    yt-dlp "https://www.youtube.com/@BYVELCHEVA/shorts"
+
+Successful Shorts downloads are recorded one URL per line in `~/.yt-dlp-shorts-archive.txt`.
+Videos recorded there are skipped on later runs, even when you change the output directory.
 <!-- MANPAGE: END EXCLUDED SECTION -->
 
 <!-- Auto generated -->
@@ -536,7 +543,8 @@ Tip: Use `CTRL`+`F` (or `Command`+`F`)  to search by keywords
     --download-archive FILE         Download only videos not listed in the
                                     archive file. Record the IDs of all
                                     downloaded videos in it
-    --no-download-archive           Do not use archive file (default)
+    --no-download-archive           Do not use a separate archive file specified
+                                    with --download-archive (default)
     --max-downloads NUMBER          Abort after downloading NUMBER files
     --break-on-existing             Stop the download process when encountering
                                     a file that is in the archive supplied with
